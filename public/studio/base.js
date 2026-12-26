@@ -78,7 +78,7 @@ function walletButtons(){
 function endSession(){
  receiptKey='';returnReady=receiptFallback=false;discordLogin=null;connectionNotice='';sessionStorage.removeItem('at:resume')
  activeProvider?.removeListener?.('accountsChanged',endSession);activeProvider?.removeListener?.('disconnect',endSession)
- activeProvider=null;current=null;revision++;modal.close();$('article').replaceChildren();$('.verify').textContent='Connect Wallet ↗'
+ activeProvider=null;current=null;revision++;modal.close();$('article').replaceChildren();$('.verify').textContent='Sign in ↗'
  if($('#base'))profilePage()
 }
 function loadBase(){
@@ -88,9 +88,16 @@ function loadBase(){
  p[key]=x;if($('#base'))paint()
  })
 }
+function selectLinkedWallet(index){
+ const address=discordLogin?.wallets?.[index]
+ if(!/^0x[a-f0-9]{40}$/.test(address))return
+ current={address,viaDiscord:true,matched:true}
+ loadBase()
+}
 function profilePage(){
+ $('.verify').textContent=discordLogin||current?'Home Base ↗':'Sign in ↗'
  if(!current){
- main.innerHTML=`<section class="editor dark" id=base><div><small>Always Tired / Members</small><h2>Home Base</h2><p>Your SleepyHeads, patches and contributions in one place. No Discord account required.</p>${connectionBox()}<button id=wcBase class=btn onclick="startPair('wc',this)">WalletConnect ↗</button><button class=btn id=localBase onclick="startPair('local',this)" hidden>Browser sign-in ↗</button><p class=explain>Sign a free message on verify.alwaystirednfts.com. Cancel any warning. For Discord roles, sign in with both accounts in either order, then choose Link wallet &amp; refresh roles.</p><div id=choices></div><p id=hint>View only and public lookup skip signing and Discord matching. Public addresses are checked through Ethereum data providers.</p><form id=look><label for=publicAddress>Or preview a public wallet</label><div><input id=publicAddress placeholder="0x…" pattern="0x[a-fA-F0-9]{40}" required autocomplete=off><button class=btn>Look up</button></div></form></div>${art(2)}</section>`;walletButtons();$('#look').onsubmit=e=>{e.preventDefault();const address=$('#publicAddress').value.trim().toLowerCase();if(/^0x[a-f0-9]{40}$/.test(address)){current={address,lookup:true};loadBase()}};return
+ main.innerHTML=`<section class="editor dark" id=base><div><small>Always Tired / Members</small><h2>Home Base</h2><p>${discordLogin?'Signed in with Discord':receiptKey?'Connect Discord and your wallet to verify your roles.':'Sign in with Discord or your wallet. If you’ve linked them before, either one opens Home Base.'}</p>${connectionBox()}<button id=wcBase class=btn onclick="startPair('wc',this)">WalletConnect ↗</button><button class=btn id=localBase onclick="startPair('local',this)" hidden>Browser sign-in ↗</button><p class=explain>Sign a free message on verify.alwaystirednfts.com. Cancel any warning. Only new links and Discord verification require both accounts. Confirm with Link wallet &amp; refresh roles.</p><div id=choices></div><p id=hint>View only and public lookup skip signing and Discord matching. Public addresses are checked through Ethereum data providers.</p><form id=look><label for=publicAddress>Or preview a public wallet</label><div><input id=publicAddress placeholder="0x…" pattern="0x[a-fA-F0-9]{40}" required autocomplete=off><button class=btn>Look up</button></div></form></div>${art(2)}</section>`;walletButtons();$('#look').onsubmit=e=>{e.preventDefault();const address=$('#publicAddress').value.trim().toLowerCase();if(/^0x[a-f0-9]{40}$/.test(address)){current={address,lookup:true};loadBase()}};return
  }
  $('.verify').textContent='Home Base ↗'
  main.innerHTML='<div id=base></div>';paint()
@@ -102,7 +109,7 @@ function paint(){
  const canShare=!current.lookup&&(g?.earned||ids?.length)
  const badges=ids?[...[1,3,6,11,20,40,100,200,300,400,500,600].filter(n=>ids.length>=n).slice(-1).map(n=>n+'+ Holder'),...['1 on 1','Fire','Rainbow','Electro','Pomade','Coffee','Bat','Poker'].filter((t,i)=>ids.some(id=>{let d=data[id]||{};return !i?d[t]:i===5?/^(coffee|jedi coffee)$/i.test(d.Hands)||/^(coffeehat|coffee|coffee to go)$/i.test(d.Hats):String(d[['','Skin','Skin','Skin','Hats','','Hands','Clothes'][i]]).toLowerCase()===t.toLowerCase()})).map(t=>t==='1 on 1'?'1/1 Collector':t)]:[]
  current.badges=badges
- $('#base').innerHTML=`<section class="dark identity"><div class=portrait>${ids?.length?art(ids[0]):'<img src=/studio/mark.png alt=AT>'}</div><div><small>${nick} / Ethereum</small><h2>Home Base</h2>${current.signed?'<p class=match>'+ (current.matched?'Existing Discord link found':'Wallet signed in · No Discord link found')+'</p>':''}${connectionBox()}<div class=flex>${canShare?'<button class=btn onclick="shareBase()">Share on X ↗</button>':''}${demo?'':'<button class=text onclick="loadBase()">Refresh</button>'}<button class=text onclick="endSession()">${demo?'Exit demo':current.lookup?'Exit lookup':'Disconnect'}</button></div></div></section>
+ $('#base').innerHTML=`<section class="dark identity"><div class=portrait>${ids?.length?art(ids[0]):'<img src=/studio/mark.png alt=AT>'}</div><div><small>${nick} / Ethereum</small><h2>Home Base</h2>${current.signed?'<p class=match>'+ (current.matched?'✓ Discord linked':'Wallet signed in · No Discord link found')+'</p>':''}${connectionBox()}<div class=flex>${canShare?'<button class=btn onclick="shareBase()">Share on X ↗</button>':''}${demo?'':'<button class=text onclick="loadBase()">Refresh</button>'}<button class=text onclick="endSession()">${demo?'Exit demo':current.lookup?'Exit lookup':current.viaDiscord?'Sign out':'Disconnect'}</button></div></div></section>
  <section class="paper baseBody"><div class=metrics><div><small>SleepyHeads</small><strong>${status(ids)||ids.length}</strong></div><div><small>Giving Club</small><strong>${status(g)||g.earned+' / 8'}</strong></div><div><small>Lifetime giving</small><strong>${status(g)||usd(g.total)}</strong></div></div>
  <h3>Earned badges</h3><div class=pins>${badges.map(b=>'<span>✦ '+b+'</span>').join('')||status(ids)||'Collect a SleepyHead to unlock holder badges.'}</div></section>
  <section id=club><small>The Giving Club</small><h2>My patches</h2><p>${status(g)||(g.earned===8?'Full set collected':g.earned?usd(gates[g.earned]-g.total)+' to '+patchNames[g.earned]:'Your first direct ETH donation unlocks The Good Egg.')}</p>
@@ -177,18 +184,23 @@ let receiptKey='',returnReady=false,receiptFallback=false
 const verifyChannel='https://discord.com/channels/943847323690217482/948591828784005190'
 let discordLogin=null, connectionNotice=''
 function connectionBox(){
+ if(current?.viaDiscord){
+  const choices=discordLogin.wallets.map((a,i)=>'<option value="'+i+'" '+(a===current.address?'selected':'')+'>'+a.slice(0,8)+'…'+a.slice(-6)+'</option>').join('')
+  return '<p>✓ Signed in with Discord · '+discordLogin.id+'</p>'+(discordLogin.wallets.length>1?'<label>Linked wallet <select style="padding:10px;color:#111;background:#fff" onchange="selectLinkedWallet(this.value)">'+choices+'</select></label>':'<p>Verified wallet linked</p>')+'<p>Showing this wallet’s NFTs, patches and contributions.</p>'
+ }
  if(current && !current.signed)return ''
- const label=discordLogin?'Discord · '+discordLogin.id:'Optional Discord login'
+ if(!receiptKey && current?.matched && !discordLogin)return ''
+ const label=discordLogin?'Discord · '+discordLogin.id:'Discord'
  const action=!discordLogin?'<button class=btn onclick="startDiscord(this)">Sign in with Discord ↗</button>':
  current?.walletProof?'<p style="overflow-wrap:anywhere">'+current.address+'</p><button class=btn onclick="confirmAccounts(this)">Link wallet & refresh roles</button>':
- '<p>Sign in with your wallet to finish.</p>'
+ (receiptKey?'<p>Sign in with your wallet to finish verification.</p>':'<p>No verified wallet yet. Add one to see your collection or keep browsing with Discord.</p>')
  return '<div style="margin:1rem 0;padding:1rem;border:1px solid #888;border-radius:12px"><small>'+label+'</small><p role=status>'+connectionNotice+'</p>'+
  (returnReady||receiptFallback?'<a class=btn href="'+verifyChannel+'">Return to #verify-holder ↗</a>':'')+
  (current?.linkDone?'':action)+(discordLogin?'<button class=text onclick="endSession()">Sign out</button>':'')+'</div>'
 }
 function saveSession(secret){
  const wallet=current?.walletProof?{address:current.address,walletProof:current.walletProof,matched:current.matched,signed:true}:null
- sessionStorage.setItem('at:resume',JSON.stringify({secret,wallet,discordLogin,receiptKey,until:Date.now()+300000}))
+ sessionStorage.setItem('at:resume',JSON.stringify({secret,wallet,discordLogin:discordLogin&&{id:discordLogin.id,discord:discordLogin.discord},receiptKey,until:Date.now()+300000}))
 }
 function restoreSession(secret){
  const raw=sessionStorage.getItem('at:resume')
@@ -203,7 +215,7 @@ function restoreSession(secret){
 async function startDiscord(button){
  button.disabled=true
  try{
-  const {url,secret}=await basePost('oauth',{})
+  const {url,secret}=await basePost('oauth',{siteLogin:!receiptKey})
   if(!url.startsWith('https://discord.com/oauth2/authorize?')||!button.isConnected)throw Error()
   saveSession(secret)
   sessionStorage.setItem('at:oauth',secret)
@@ -221,7 +233,15 @@ async function finishDiscord(key){
   const result=await basePost('discord',{key,proof})
   if(!/^\d{17,20}$/.test(result.id))throw Error()
   discordLogin=result
-  connectionNotice='Check your Discord ID before linking.'
+  if(!receiptKey && Array.isArray(result.wallets)){
+   result.wallets=result.wallets.filter(a=>/^0x[a-f0-9]{40}$/.test(a))
+   if(result.wallets.length && (!current || result.wallets.includes(current.address))){
+    const index=current?result.wallets.indexOf(current.address):0
+    if(location.hash==='#verify')selectLinkedWallet(index)
+    return
+   }
+  }
+  connectionNotice=current||receiptKey?'Check your Discord ID before linking.':''
  }catch{
   connectionNotice=key==='restricted'?'Join the Always Tired Discord server, then sign in again.':key==='cancelled'?'Discord sign-in cancelled.':'Discord sign-in failed or expired. Retry in the same browser.'
  }
