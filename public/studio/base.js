@@ -237,22 +237,49 @@ async function confirmAccounts(button){
  wallet.linking=true
  pilotNotice='Checking your roles…'
  try{
-  const {result,receipt}=await basePost('link',{receiptKey,discord:discordLogin.discord,proof:wallet.walletProof,address:wallet.address})
+  const {result,receipt,summary}=await basePost('link',{receiptKey,discord:discordLogin.discord,proof:wallet.walletProof,address:wallet.address})
   if(wallet!==current)return
   wallet.linkDone=true
   if(result!=='conflict')wallet.matched=true
   pilotNotice=result==='synced'?'Wallet linked · Discord roles refreshed.':result==='pending'?'Wallet linked. Use Refresh Roles in Discord to retry.':'Already linked to another account. No changes made.'
   if(receiptKey && result==='synced'){
+   wallet.receiptSummary=summary||{}
    receiptKey=''
    if(receipt==='delivered'){
     returnReady=true
-    pilotNotice='Roles checked. Opening your private Discord receipt…'
-    setTimeout(()=>{if(current===wallet&&returnReady&&$('#base'))location.assign(verifyChannel)},1300)
+    pilotNotice='✓ Discord verification successful. Your roles have been checked.'
+
    }else{
     receiptFallback=true
     pilotNotice='Wallet linked and roles refreshed. The private reply is unavailable. Choose Refresh Roles in Discord to see your roles.'
    }
   }
  }catch{if(wallet===current){wallet.linkDone=true;pilotNotice='Could not confirm the update. Check Manage Wallets in Discord before retrying. Sign out to restart.'}}
- if(current===wallet&&$('#base'))paint()
+ if(current===wallet&&$('#base')){
+  paint()
+  if(wallet.receiptSummary)showVerified(wallet)
+ }
+}
+function showVerified(wallet){
+ const s=wallet.receiptSummary
+ const app=verifyChannel.replace('https://discord.com/','discord://')
+ const article=$('article')
+ const counts=/^\d+$/.test(s.count)&&Number.isInteger(s.holders)&&Number.isInteger(s.traits)
+  ? String(s.count)+' NFTs · '+s.holders+' holder roles · '+s.traits+' trait roles'
+  : 'Wallet linked and roles checked'
+ const status=s.changed===false?'Roles unchanged':s.changed===true?'Roles updated':'Roles confirmed'
+ article.innerHTML='<small>Always Tired / '+status+'</small><h2 style="font-size:clamp(32px,5vw,62px)">Discord verification successful</h2><p>'+counts+'</p><p>Look for your private receipt in #verify-holder. If you don’t see it, tap Refresh Roles for a fresh copy.</p><a class=btn href="'+app+'">Open Discord app ↗</a><a class=btn href="'+verifyChannel+'" target="_blank" rel="noopener noreferrer">Discord web ↗</a><p id=returnHint></p>'
+ modal.showModal()
+ const hint=$('#returnHint')
+ if(!returnReady){hint.textContent='The original reply expired. Your verification is complete.';return}
+ hint.textContent='Returning to Discord in 4 seconds. Close to stay here.'
+ let cancel=false
+ const stop=()=>{cancel=true;hint.textContent='If Discord didn’t open, choose the app or web above.'}
+ article.onclick=stop
+ modal.addEventListener('close',()=>{article.onclick=null;stop()},{once:true})
+ setTimeout(()=>{
+  if(cancel||current!==wallet||!modal.open||!returnReady||!hint.isConnected)return
+  stop()
+  if(!document.hidden)location.assign(/Android|iPhone|iPad/i.test(navigator.userAgent)?app:verifyChannel)
+ },4000)
 }
