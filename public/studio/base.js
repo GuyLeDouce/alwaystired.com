@@ -19,9 +19,12 @@ async function eth(method,params){
  throw Error('RPC unavailable')
 }
 async function entries(action,address){
+ const donations=action==='txlist'
+ const head=donations?parseInt(await eth('eth_blockNumber',[]).catch(()=>''),16):0
+ const range=donations?'&endblock='+(Number.isSafeInteger(head)&&head>0?head:99999999):'' 
  const all=[]
  for(let p=1;p<=200;p++){
- const r=await readJSON('https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api?module=account&action='+action+'&address='+address+(action==='tokennfttx'?'&contractaddress='+contract:'')+'&sort=asc&page='+p+'&offset=100',action==='txlist'?{cache:'no-store'}:{})
+ const r=await readJSON('https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api?module=account&action='+action+'&address='+address+(action==='tokennfttx'?'&contractaddress='+contract:'')+'&sort='+(donations?'desc':'asc')+'&page='+p+'&offset=100'+range,donations?{cache:'no-store'}:{})
  if(r.status==='0'&&/no transactions/i.test(r.message))return all
  if(r.status!=='1'||!Array.isArray(r.result))throw Error()
  all.push(...r.result)
@@ -43,19 +46,25 @@ async function owned(a){
  return [...ids].sort((x,y)=>x-y)
 }
 async function gifts(a){
- const seen=new Set(),rows=[]
+ const seen=new Set(),rows=[],pending=[]
  let units=0n
  for(const t of await entries('txlist',fund)){
- if(t.from.toLowerCase()!==a||t.to.toLowerCase()!==fund.toLowerCase()||a===fund.toLowerCase()||t.isError!=='0'||t.txreceipt_status!=='1'||Number(t.confirmations)<64||!/^0x[0-9a-f]{64}$/i.test(t.hash)||seen.has(t.hash)||BigInt(t.value)<=0n)continue
+ if(t.from.toLowerCase()!==a||t.to.toLowerCase()!==fund.toLowerCase()||a===fund.toLowerCase()||t.isError!=='0'||t.txreceipt_status!=='1'||!/^0x[0-9a-f]{64}$/i.test(t.hash)||seen.has(t.hash)||BigInt(t.value)<=0n)continue
  seen.add(t.hash)
+ const confirmations=Number(t.confirmations)
+ if(!Number.isSafeInteger(confirmations)||confirmations<0)throw Error('Invalid confirmation count')
+ if(confirmations<64){
+  pending.push({eth:Number(t.value)/1e18,confirmations,hash:t.hash})
+  continue
+ }
  const ts=+t.timeStamp,h=Math.floor(ts/3600)*3600
  const c=await readJSON('https://api.exchange.coinbase.com/products/ETH-USD/candles?granularity=3600&start='+h+'&end='+(h+3600))
  const rate=Math.round(c.find(x=>x[0]===h)?.[3]*100)
  if(!(rate>0))throw Error()
  const u=BigInt(t.value)*BigInt(rate);units+=u
- rows.unshift({date:new Date(ts*1000).toISOString().slice(0,10),eth:Number(t.value)/1e18,amount:Number(u+'e-20'),hash:t.hash})
+ rows.push({date:new Date(ts*1000).toISOString().slice(0,10),eth:Number(t.value)/1e18,amount:Number(u+'e-20'),hash:t.hash})
  }
- return {total:Number(units+'e-20'),earned:gates.filter(x=>units>0n&&units>=BigInt(x)*10n**20n).length,rows}
+ return {pending,total:Number(units+'e-20'),earned:gates.filter(x=>units>0n&&units>=BigInt(x)*10n**20n).length,rows}
 }
 function walletButtons(){
  const box=$('#choices');box.replaceChildren();$('#localBase').hidden=!window.ethereum?.request
@@ -86,8 +95,16 @@ function loadBase(){
  for(const [key,fn] of [['ids',owned],['giving',gifts]])fn(p.address).catch(()=>null).then(x=>{
  if(revision!==n)return
  if(key==='giving'){p.checkingGifts=false;if(!x){p.giftNotice='Could not update donations. Try again shortly.';x=p.giving||null}}
- p[key]=x;if($('#base'))paint()
+ p[key]=x;if(key==='giving')watchDonations(p);if($('#base'))paint()
  })
+}
+let pendingTimer
+function watchDonations(p){
+ clearTimeout(pendingTimer)
+ if(p.giving?.pending?.length)pendingTimer=setTimeout(()=>{
+  if(current===p&&$('#base')&&!document.hidden)refreshDonations()
+  else if(current===p&&$('#base'))watchDonations(p)
+ },60000)
 }
 async function refreshDonations(){
  const p=current,n=revision
@@ -101,7 +118,7 @@ async function refreshDonations(){
  }catch{
   p.giftNotice='Could not update donations. Try again shortly.'
  }finally{
-  if(current===p&&revision===n){p.checkingGifts=false;if($('#base'))paint()}
+  if(current===p&&revision===n){p.checkingGifts=false;watchDonations(p);if($('#base'))paint()}
  }
 }
 function selectLinkedWallet(index){
@@ -130,7 +147,9 @@ function paint(){
  <h3>Earned badges</h3><div class=pins>${badges.map(b=>'<span>✦ '+b+'</span>').join('')||status(ids)||'Collect a SleepyHead to unlock holder badges.'}</div></section>
  <section id=club><small>The Giving Club</small><h2>My patches</h2><p>${status(g)||(g.earned===8?'Full set collected':g.earned?usd(gates[g.earned]-g.total)+' to '+patchNames[g.earned]:'Your first direct ETH donation unlocks The Good Egg.')}</p>
  <div id=badges>${patchNames.map((name,i)=>`<button class="patch ${i<g?.earned?'':'locked'}" onclick="showPatch(${i})"><img src="/studio/patches/${i}.webp?v=2" alt=""><strong>${name}</strong><small>${status(g)||(i<g.earned?'✓ Earned':i?'$'+gates[i]+'+':'Any donation')}</small></button>`).join('')}</div>
- <h3>Contributions</h3><button type=button class=btn onclick="refreshDonations()" ${current.checkingGifts?'disabled':''}>${current.checkingGifts?'Checking donations…':'Refresh my donations'}</button><p role=status>${current.giftNotice||''}</p>${status(g)||g.rows.map(x=>'<div class="row gift"><span>'+x.date+'</span><span>'+x.eth+' ETH</span><b>'+usd(x.amount)+'</b>'+(x.hash?link('Receipt','https://etherscan.io/tx/'+x.hash,'text'):'')+'</div>').join('')||'No confirmed direct ETH gifts yet.'}
+ <h3>Contributions</h3><button type=button class=btn onclick="refreshDonations()" ${current.checkingGifts?'disabled':''}>${current.checkingGifts?'Checking donations…':'Refresh my donations'}</button><p role=status>${current.giftNotice||''}</p>
+ ${g?.pending?.length?'<div role=status><p>Donation received. Your total and patches update after 64 confirmations. Checking every minute.</p>'+g.pending.map(x=>'<div class="row gift"><span>Pending</span><span>'+x.eth+' ETH</span><b>'+x.confirmations+' / 64</b>'+link('Receipt','https://etherscan.io/tx/'+x.hash,'text')+'</div>').join('')+'</div>':''}
+ ${status(g)||g.rows.map(x=>'<div class="row gift"><span>'+x.date+'</span><span>'+x.eth+' ETH</span><b>'+usd(x.amount)+'</b>'+(x.hash?link('Receipt','https://etherscan.io/tx/'+x.hash,'text'):'')+'</div>').join('')||(g.pending?.length?'':'No confirmed direct ETH gifts yet.')}
  <p>${demo?'Demo account · Sample holdings and historical gifts.':'Direct ETH gifts after 64 confirmations. Values use the hourly opening rate at donation time.'}</p>${link('Community fund','#donate')}</section>
  <section class="paper baseBody"><h3>My SleepyHeads</h3>${status(ids)||(ids.length?'<div class=grid>'+cards(ids)+'</div>':link('Explore collection','#collection'))}</section>
  <section class="bonus dark"><small>Optional / Discord</small><h3>${current.matched?'Discord linked':'Take your roles into Discord'}</h3><p>${returnReady?'Check your private reply in #verify-holder.':current.linkDone?'Check your connection status above.':current.matched?'Sleepy Bot recognized this wallet. Your existing roles and links are unchanged.':'Your wallet works on its own. Sign in with Discord above to link a signed wallet.'}</p>${link('Discord roles',verify)}</section>`
