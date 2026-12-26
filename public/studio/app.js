@@ -39,6 +39,7 @@ function fundPage(){
  main.innerHTML=`<section class="paper editor treasury"><div><span class=eyebrow>Community fund / ETH</span><h2>Community fund</h2>
  <p>SleepyHeads choose where the fund goes to support ME/CFS awareness. Anyone can suggest a recipient in Discord.</p>
  <div id=ledger aria-live=polite></div>
+ <div class=flex style="margin:0 0 1.3rem"><button type=button class=btn id=refreshFund>Refresh donations</button></div>
  <small>Donation wallet · Ethereum mainnet</small>
  <div class=address><code id=address tabindex=0>${fund}</code><button class=btn id=copy>Copy address</button></div>
  <div id=feedback role=status>Send ETH on Ethereum mainnet only. Check the address in your wallet.</div>
@@ -51,17 +52,23 @@ function fundPage(){
  const money=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD'})
  function render(d,caption){
  const pct=d.usdValue/5000*100
- ledger.innerHTML=`<div class=row><small>Wallet balance</small><small>$5,000 USD goal</small></div><div class=row><strong>${money(d.usdValue)}</strong><b>${pct.toFixed(2)}%</b></div><progress max=5000 value="${d.usdValue}" aria-label="USD balance toward goal"></progress><div class=row><b>${d.ethBalance.toFixed(8)} ETH</b><span>${pct>=100?'Goal reached':money(5000-d.usdValue)+' to go'}</span></div><div class=stamp>${caption} · ${new Date(d.lastUpdated).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'})} local time</div>`
+ ledger.innerHTML=`<div class=row><small>Wallet balance</small><small>$5,000 USD goal</small></div><div class=row><strong>${money(d.usdValue)}</strong><b>${pct.toFixed(2)}%</b></div><progress max=5000 value="${d.usdValue}" aria-label="USD balance toward goal"></progress><div class=row><b>${d.ethBalance.toFixed(8)} ETH</b><span>${pct>=100?'Goal reached':money(5000-d.usdValue)+' to go'}</span></div><div class=stamp>${caption} · ${new Date(d.lastUpdated).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'medium'})} local time</div>`
  }
  let last={ethBalance:0.01673079,usdValue:26.4368232027,lastUpdated:'2026-12-26T19:59:31.789Z'}
  render(last,'Snapshot')
- async function refresh(){
- if(!ledger.isConnected)return
+ const refreshButton=$('#refreshFund')
+ let timer
+ refreshButton.onclick=()=>refresh(true)
+ async function refresh(manual=false){
+ if(!ledger.isConnected||refreshButton.disabled)return
+ clearTimeout(timer)
+ refreshButton.disabled=true
+ refreshButton.textContent='Checking balance…'
  const get=async(url,options={})=>{const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(7500),...options});if(!r.ok)throw Error();return r.json()}
  try{
  let d
  if(['alwaystirednfts.com','www.alwaystirednfts.com'].includes(location.hostname)){
- d=await get('/api/donation-balance')
+ d=await get('/api/donation-balance'+(manual?'?refresh=1':''))
  if(d.walletAddress!==fund||d.source!=='live'||d.goalUsd!==5000)throw Error()
  }else{
  const [balance,price]=await Promise.all([get('https://ethereum-rpc.publicnode.com',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'eth_getBalance',params:[fund,'latest']})}),get('https://api.coinbase.com/v2/prices/ETH-USD/spot')])
@@ -70,9 +77,11 @@ function fundPage(){
  d={ethBalance,usdValue:ethBalance*Number(price.data.amount),lastUpdated:Date.now()}
  }
  if(![d.ethBalance,d.usdValue].every(x=>Number.isFinite(x)&&x>=0)||!Number.isFinite(new Date(d.lastUpdated).getTime()))throw Error()
- last=d;render(d,'Updated')
+ last=d;render(d,manual?'Balance checked':'Updated')
  }catch{render(last,'Snapshot · Refresh unavailable')}
- if(ledger.isConnected)setTimeout(refresh,60000)
+ refreshButton.disabled=false
+ refreshButton.textContent='Refresh donations'
+ if(ledger.isConnected)timer=setTimeout(refresh,60000)
  }
  refresh();club()
 }
