@@ -7,7 +7,7 @@ window.addEventListener('eip6963:announceProvider',({detail:d})=>{
 })
 window.dispatchEvent(new Event('eip6963:requestProvider'))
 async function readJSON(url,init={}){
- const r=await fetch(url,{...init,referrerPolicy:'no-referrer',signal:AbortSignal.timeout(22000)})
+ const r=await fetch(url,{cache:'no-store',...init,referrerPolicy:'no-referrer',signal:AbortSignal.timeout(22000)})
  if(!r.ok)throw Error()
  return r.json()
 }
@@ -82,11 +82,27 @@ function endSession(){
  if($('#base'))profilePage()
 }
 function loadBase(){
- const n=++revision,p=current;p.ids=p.giving=undefined;profilePage()
+ const n=++revision,p=current;p.ids=undefined;p.checkingGifts=true;p.giftNotice='';profilePage()
  for(const [key,fn] of [['ids',owned],['giving',gifts]])fn(p.address).catch(()=>null).then(x=>{
  if(revision!==n)return
+ if(key==='giving'){p.checkingGifts=false;if(!x){p.giftNotice='Could not update donations. Try again shortly.';x=p.giving||null}}
  p[key]=x;if($('#base'))paint()
  })
+}
+async function refreshDonations(){
+ const p=current,n=revision
+ if(!p||p.checkingGifts)return
+ p.checkingGifts=true;p.giftNotice='';paint()
+ try{
+  const result=await gifts(p.address)
+  if(current!==p||n!==revision)return
+  p.giving=result
+  p.giftNotice='Checked at '+new Date().toLocaleTimeString()+' · '+result.rows.length+' confirmed'
+ }catch{
+  p.giftNotice='Could not update donations. Try again shortly.'
+ }finally{
+  if(current===p&&revision===n){p.checkingGifts=false;if($('#base'))paint()}
+ }
 }
 function selectLinkedWallet(index){
  const address=discordLogin?.wallets?.[index]
@@ -114,7 +130,7 @@ function paint(){
  <h3>Earned badges</h3><div class=pins>${badges.map(b=>'<span>✦ '+b+'</span>').join('')||status(ids)||'Collect a SleepyHead to unlock holder badges.'}</div></section>
  <section id=club><small>The Giving Club</small><h2>My patches</h2><p>${status(g)||(g.earned===8?'Full set collected':g.earned?usd(gates[g.earned]-g.total)+' to '+patchNames[g.earned]:'Your first direct ETH donation unlocks The Good Egg.')}</p>
  <div id=badges>${patchNames.map((name,i)=>`<button class="patch ${i<g?.earned?'':'locked'}" onclick="showPatch(${i})"><img src="/studio/patches/${i}.webp?v=2" alt=""><strong>${name}</strong><small>${status(g)||(i<g.earned?'✓ Earned':i?'$'+gates[i]+'+':'Any donation')}</small></button>`).join('')}</div>
- <h3>Contributions</h3>${status(g)||g.rows.map(x=>'<div class="row gift"><span>'+x.date+'</span><span>'+x.eth+' ETH</span><b>'+usd(x.amount)+'</b>'+(x.hash?link('Receipt','https://etherscan.io/tx/'+x.hash,'text'):'')+'</div>').join('')||'No confirmed direct ETH gifts yet.'}
+ <h3>Contributions</h3><button type=button class=btn onclick="refreshDonations()" ${current.checkingGifts?'disabled':''}>${current.checkingGifts?'Checking donations…':'Refresh donations'}</button><p role=status>${current.giftNotice||''}</p>${status(g)||g.rows.map(x=>'<div class="row gift"><span>'+x.date+'</span><span>'+x.eth+' ETH</span><b>'+usd(x.amount)+'</b>'+(x.hash?link('Receipt','https://etherscan.io/tx/'+x.hash,'text'):'')+'</div>').join('')||'No confirmed direct ETH gifts yet.'}
  <p>${demo?'Demo account · Sample holdings and historical gifts.':'Direct ETH gifts after 64 confirmations. Values use the hourly opening rate at donation time.'}</p>${link('Community fund','#donate')}</section>
  <section class="paper baseBody"><h3>My SleepyHeads</h3>${status(ids)||(ids.length?'<div class=grid>'+cards(ids)+'</div>':link('Explore collection','#collection'))}</section>
  <section class="bonus dark"><small>Optional / Discord</small><h3>${current.matched?'Discord linked':'Take your roles into Discord'}</h3><p>${returnReady?'Check your private reply in #verify-holder.':current.linkDone?'Check your connection status above.':current.matched?'Sleepy Bot recognized this wallet. Your existing roles and links are unchanged.':'Your wallet works on its own. Sign in with Discord above to link a signed wallet.'}</p>${link('Discord roles',verify)}</section>`
