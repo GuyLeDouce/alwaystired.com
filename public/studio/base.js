@@ -1,0 +1,173 @@
+const patchNames=['The Good Egg','Coffee for a Cause','Tired but Giving','The Heavy Lifter','The Night Shift','The Insomniac','The Dream Maker','The Restless Legend']
+const gates=[0,10,25,50,100,250,500,1000],usd=x=>x.toLocaleString('en-US',{style:'currency',currency:'USD'})
+const providers=new Map()
+let current=null,activeProvider=null,revision=0
+window.addEventListener('eip6963:announceProvider',({detail:d})=>{
+ if(d?.provider?.request&&d.info?.name){providers.set(d.provider,String(d.info.name));if(document.getElementById('choices'))walletButtons()}
+})
+window.dispatchEvent(new Event('eip6963:requestProvider'))
+async function readJSON(url,init={}){
+ const r=await fetch(url,{...init,referrerPolicy:'no-referrer',signal:AbortSignal.timeout(22000)})
+ if(!r.ok)throw Error()
+ return r.json()
+}
+async function eth(method,params){
+ for(const host of ['ethereum-rpc.publicnode.com','eth.drpc.org']){
+ try{const r=await readJSON('https://'+host,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({method,params,id:1,jsonrpc:'2.0'})})
+ if(r.result!=null)return r.result}catch{}
+ }
+ throw Error('RPC unavailable')
+}
+async function entries(action,address){
+ const all=[]
+ for(let p=1;p<=200;p++){
+ const r=await readJSON('https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api?module=account&action='+action+'&address='+address+(action==='tokennfttx'?'&contractaddress='+contract:'')+'&sort=asc&page='+p+'&offset=100')
+ if(r.status==='0'&&/no transactions/i.test(r.message))return all
+ if(r.status!=='1'||!Array.isArray(r.result))throw Error()
+ all.push(...r.result)
+ if(r.result.length<100)return all
+ }
+ throw Error()
+}
+async function owned(a){
+ const balance=Number(BigInt(await eth('eth_call',[{to:contract,data:'0x70a08231'+a.slice(2).padStart(64,'0')},'latest'])))
+ if(!balance)return []
+ const ids=new Set()
+ for(const t of await entries('tokennfttx',a)){
+ if(t.contractAddress.toLowerCase()!==contract)continue
+ const id=Number(t.tokenID)
+ if(t.from.toLowerCase()===a)ids.delete(id)
+ if(t.to.toLowerCase()===a&&id>=1&&id<=7777)ids.add(id)
+ }
+ if(ids.size!==balance)throw Error('Index catching up')
+ return [...ids].sort((x,y)=>x-y)
+}
+async function gifts(a){
+ const seen=new Set(),rows=[]
+ let units=0n
+ for(const t of await entries('txlist',fund)){
+ if(t.from.toLowerCase()!==a||t.to.toLowerCase()!==fund.toLowerCase()||a===fund.toLowerCase()||t.isError!=='0'||t.txreceipt_status!=='1'||Number(t.confirmations)<64||!/^0x[0-9a-f]{64}$/i.test(t.hash)||seen.has(t.hash)||BigInt(t.value)<=0n)continue
+ seen.add(t.hash)
+ const ts=+t.timeStamp,h=Math.floor(ts/3600)*3600
+ const c=await readJSON('https://api.exchange.coinbase.com/products/ETH-USD/candles?granularity=3600&start='+h+'&end='+(h+3600))
+ const rate=Math.round(c.find(x=>x[0]===h)?.[3]*100)
+ if(!(rate>0))throw Error()
+ const u=BigInt(t.value)*BigInt(rate);units+=u
+ rows.unshift({date:new Date(ts*1000).toISOString().slice(0,10),eth:Number(t.value)/1e18,amount:Number(u+'e-20'),hash:t.hash})
+ }
+ return {total:Number(units+'e-20'),earned:gates.filter(x=>units>0n&&units>=BigInt(x)*10n**20n).length,rows}
+}
+function walletButtons(){
+ const box=$('#choices');box.replaceChildren();$('#localBase').hidden=!window.ethereum?.request
+ if(!providers.size&&window.ethereum?.request)providers.set(window.ethereum,'Browser wallet')
+ for(const [p,name] of providers){
+ const b=document.createElement('button');b.className='btn';b.textContent='View only · '+name
+ b.onclick=async()=>{
+ const status=$('#hint');b.disabled=true
+ try{
+ const [account]=await p.request({method:'eth_requestAccounts'})
+ if(!/^0x[0-9a-f]{40}$/i.test(account)||!box.isConnected)throw Error()
+ activeProvider=p;p.on?.('accountsChanged',endSession);p.on?.('disconnect',endSession)
+ current={address:account.toLowerCase()};loadBase()
+ }catch{status.textContent='Connection cancelled or unavailable. You can try again.'}finally{b.disabled=false}
+ }
+ box.append(b)
+ }
+ if(!providers.size)box.textContent='Open this page inside your wallet’s browser, or use a desktop wallet extension.'
+}
+function endSession(){
+ activeProvider?.removeListener?.('accountsChanged',endSession);activeProvider?.removeListener?.('disconnect',endSession)
+ activeProvider=null;current=null;revision++;modal.close();$('article').replaceChildren();$('.verify').textContent='Connect Wallet ↗'
+ if($('#base'))profilePage()
+}
+function loadBase(){
+ const n=++revision,p=current;p.ids=p.giving=undefined;profilePage()
+ for(const [key,fn] of [['ids',owned],['giving',gifts]])fn(p.address).catch(()=>null).then(x=>{
+ if(revision!==n)return
+ p[key]=x;if($('#base'))paint()
+ })
+}
+function profilePage(){
+ if(!current){
+ main.innerHTML=`<section class="editor dark" id=base><div><small>Always Tired / Members</small><h2>Home Base</h2><p>Your SleepyHeads, patches and contributions in one place. No Discord account required.</p><button id=wcBase class=btn onclick="startPair('wc',this)">WalletConnect ↗</button><button class=btn id=localBase onclick="startPair('local',this)" hidden>Browser sign-in ↗</button><p class=explain>Sign a Home Base message on verify.alwaystirednfts.com to check for an existing Discord match. Cancel any warning. No payments or role changes.</p><div id=choices></div><p id=hint>View only and public lookup skip signing and Discord matching. Public addresses are checked through Ethereum data providers.</p><form id=look><label for=publicAddress>Or preview a public wallet</label><div><input id=publicAddress placeholder="0x…" pattern="0x[a-fA-F0-9]{40}" required autocomplete=off><button class=btn>Look up</button></div></form></div>${art(2)}</section>`;walletButtons();$('#look').onsubmit=e=>{e.preventDefault();const address=$('#publicAddress').value.trim().toLowerCase();if(/^0x[a-f0-9]{40}$/.test(address)){current={address,lookup:true};loadBase()}};return
+ }
+ $('.verify').textContent='Home Base ↗'
+ main.innerHTML='<div id=base></div>';paint()
+}
+function paint(){
+ const {demo,address,ids,giving:g}=current
+ const status=x=>x===null?'Unavailable':x===undefined?'Checking…':''
+ const nick=demo?'Demo profile':(current.lookup?'Public preview · ':'')+address.slice(0,6)+'…'+address.slice(-4)
+ const canShare=!current.lookup&&(g?.earned||ids?.length)
+ const badges=ids?[...[1,3,6,11,20,40,100,200,300,400,500,600].filter(n=>ids.length>=n).slice(-1).map(n=>n+'+ Holder'),...['1 on 1','Fire','Rainbow','Electro','Pomade','Coffee','Bat','Poker'].filter((t,i)=>ids.some(id=>{let d=data[id]||{};return !i?d[t]:i===5?/^(coffee|jedi coffee)$/i.test(d.Hands)||/^(coffeehat|coffee|coffee to go)$/i.test(d.Hats):String(d[['','Skin','Skin','Skin','Hats','','Hands','Clothes'][i]]).toLowerCase()===t.toLowerCase()})).map(t=>t==='1 on 1'?'1/1 Collector':t)]:[]
+ current.badges=badges
+ $('#base').innerHTML=`<section class="dark identity"><div class=portrait>${ids?.length?art(ids[0]):'<img src=/studio/mark.png alt=AT>'}</div><div><small>${nick} / Ethereum</small><h2>Home Base</h2>${current.signed?'<p class=match>'+ (current.matched?'✓ Discord matched':'Wallet signed in · No Discord link found')+'</p>':''}<div class=flex>${canShare?'<button class=btn onclick="shareBase()">Share on X ↗</button>':''}${demo?'':'<button class=text onclick="loadBase()">Refresh</button>'}<button class=text onclick="endSession()">${demo?'Exit demo':current.lookup?'Exit lookup':'Disconnect'}</button></div></div></section>
+ <section class="paper baseBody"><div class=metrics><div><small>SleepyHeads</small><strong>${status(ids)||ids.length}</strong></div><div><small>Giving Club</small><strong>${status(g)||g.earned+' / 8'}</strong></div><div><small>Lifetime giving</small><strong>${status(g)||usd(g.total)}</strong></div></div>
+ <h3>Earned badges</h3><div class=pins>${badges.map(b=>'<span>✦ '+b+'</span>').join('')||status(ids)||'Collect a SleepyHead to unlock holder badges.'}</div></section>
+ <section id=club><small>The Giving Club</small><h2>My patches</h2><p>${status(g)||(g.earned===8?'Full set collected':g.earned?usd(gates[g.earned]-g.total)+' to '+patchNames[g.earned]:'Your first direct ETH donation unlocks The Good Egg.')}</p>
+ <div id=badges>${patchNames.map((name,i)=>`<button class="patch ${i<g?.earned?'':'locked'}" onclick="showPatch(${i})"><img src="/studio/patches/${i}.webp?v=2" alt=""><strong>${name}</strong><small>${status(g)||(i<g.earned?'✓ Earned':i?'$'+gates[i]+'+':'Any donation')}</small></button>`).join('')}</div>
+ <h3>Contributions</h3>${status(g)||g.rows.map(x=>'<div class="row gift"><span>'+x.date+'</span><span>'+x.eth+' ETH</span><b>'+usd(x.amount)+'</b>'+(x.hash?link('Receipt','https://etherscan.io/tx/'+x.hash,'text'):'')+'</div>').join('')||'No confirmed direct ETH gifts yet.'}
+ <p>${demo?'Demo account · Sample holdings and historical gifts.':'Direct ETH gifts after 64 confirmations. Values use the hourly opening rate at donation time.'}</p>${link('Community fund','#donate')}</section>
+ <section class="paper baseBody"><h3>My SleepyHeads</h3>${status(ids)||(ids.length?'<div class=grid>'+cards(ids)+'</div>':link('Explore collection','#collection'))}</section>
+ <section class="bonus dark"><small>Optional / Discord</small><h3>${current.matched?'Discord matched':'Take your roles into Discord'}</h3><p>${current.matched?'Sleepy Bot recognized this wallet. Your existing roles and links are unchanged.':'Your wallet works on its own. Use Sleepy Bot to link it if you want Discord roles.'}</p>${link('Discord roles',verify)}</section>`
+}
+function showPatch(i){
+ const earned=i<current.giving?.earned
+ $('article').innerHTML=`<img src="/studio/patches/${i}.webp?v=2" alt=""><div><small>The Giving Club</small><h2>${patchNames[i]}</h2><p>${earned?'Earned':i?'Lifetime goal '+usd(gates[i]):'Any direct ETH donation'}</p>${earned&&!current.lookup?'<button class=btn onclick="shareBase('+i+')">Share on X ↗</button>':''}</div>`;modal.showModal()
+}
+function shareBase(index=0){
+ if(current.lookup)return;const {demo,giving:g,badges}=current
+ const options=patchNames.slice(0,g?.earned||0).concat(badges)
+ $('article').innerHTML=`<canvas width=1080 height=1080></canvas><div class=share><small>${demo?'Demo / ':''}Share preview</small><h2>Share on X</h2><select aria-label="Badge">${options.map((x,i)=>'<option '+(index===i?'selected':'')+'>'+x+'</option>').join('')}</select>
+ ${g?.earned?'<label><input type=checkbox> Include lifetime USD amount</label>':''}
+ <p id=draft></p><a id=download download="Always-Tired.png">Save card ↓</a><a class=btn id=intent target=_blank rel="noopener noreferrer">Open X draft ↗</a><p>Save the card and attach it in X. No wallet address or Discord ID is included.</p></div>`
+ if(!modal.open)modal.showModal();modal.scrollTop=0
+ let version=0
+ async function redraw(){
+ const v=++version,i=$('.share select').selectedIndex,name=options[i],amount=$('.share input')?.checked,patch=i<(g?.earned||0)
+ const message=(demo?'Demo preview · ':'')+(patch?'I earned '+name+' in the @alwaystirednfts Giving Club.':'My @alwaystirednfts badge — '+name+'.')+(amount?' I’ve contributed '+usd(g.total)+' to the Community Fund.':'')+' Always Tired. Never Alone.'
+ $('#draft').textContent=message
+ $('#intent').href='https://twitter.com/intent/tweet?text='+encodeURIComponent(message)
+ const canvas=$('canvas'),ctx=canvas.getContext('2d'),pic=new Image(),down=$('#download');down.removeAttribute('href')
+ pic.src=patch?'/studio/patches/'+i+'.webp?v=2':'/studio/mark.png'
+ await Promise.all([pic.decode(),document.fonts.load('80px Heavy')]);if(v!==version||!canvas.isConnected)return
+ ctx.fillStyle='#161514';ctx.fillRect(0,0,1080,1080);ctx.fillStyle='#c54b42';ctx.fillRect(64,130,952,6)
+ ctx.textAlign='center';ctx.fillStyle='#f2ebdd';ctx.font='bold 32px monospace';ctx.fillText((demo?'DEMO  /  ':'')+'ALWAYS TIRED   ✦   '+(patch?'THE GIVING CLUB':'HOLDER CLUB'),540,87)
+ let scale=Math.min(680/pic.width,540/pic.height);ctx.drawImage(pic,540-pic.width*scale/2,438-pic.height*scale/2,pic.width*scale,pic.height*scale)
+ ctx.font='105px Heavy';ctx.fillText(name.toUpperCase(),540,851,945);ctx.font='bold 38px monospace';ctx.fillText(amount?usd(g.total)+' CONTRIBUTED':'ALWAYS TIRED. NEVER ALONE.',540,962)
+ down.href=canvas.toDataURL()
+ }
+ $('.share').onchange=redraw;redraw()
+}
+const pairingHost='https://verify.alwaystirednfts.com'
+async function basePost(path,body){
+ const r=await fetch(pairingHost+'/base/'+path,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(body),cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)})
+ if(!r.ok)throw Error()
+ return r.json()
+}
+async function startPair(mode,button){
+ const hint=$('#hint')
+ button.disabled=true
+ hint.textContent='Preparing your private sign-in…'
+ try{
+ const {key,secret}=await basePost('start',{mode})
+ if(!button.isConnected||!/^\w{64}$/.test(key)||!/^\w{64}$/.test(secret))throw Error()
+ sessionStorage.setItem('at:pending',secret)
+ location.assign(pairingHost+'/home-base#'+key)
+ }catch{button.disabled=false;hint.textContent='Private sign-in unavailable. Try again or use a public lookup.'}
+}
+async function finishPair(key){
+ history.replaceState(null,'','#profile')
+ main.innerHTML='<section>Checking your wallet…</section>'
+ try{
+ const proof=sessionStorage.getItem('at:pending')
+ sessionStorage.removeItem('at:pending')
+ if(!proof||!/^\w{64}$/.test(key))throw Error()
+ const {address,matched}=await basePost('return',{key,proof})
+ if(!/^0x[0-9a-f]{40}$/i.test(address))throw Error()
+ if(location.hash!=='#profile')return
+ endSession()
+ current={signed:true,address:address.toLowerCase(),matched:matched===true}
+ loadBase()
+ }catch{if(location.hash==='#profile'){profilePage();if($('#hint'))$('#hint').textContent='Sign-in expired. Please retry in the same browser.'}}
+}
