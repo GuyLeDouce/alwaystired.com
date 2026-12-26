@@ -76,7 +76,7 @@ function walletButtons(){
  if(!providers.size)box.textContent='Open this page inside your wallet’s browser, or use a desktop wallet extension.'
 }
 function endSession(){
- discordLogin=null;pilotNotice='';sessionStorage.removeItem('at:resume')
+ receiptKey='';returnReady=receiptFallback=false;discordLogin=null;pilotNotice='';sessionStorage.removeItem('at:resume')
  activeProvider?.removeListener?.('accountsChanged',endSession);activeProvider?.removeListener?.('disconnect',endSession)
  activeProvider=null;current=null;revision++;modal.close();$('article').replaceChildren();$('.verify').textContent='Connect Wallet ↗'
  if($('#base'))profilePage()
@@ -110,7 +110,7 @@ function paint(){
  <h3>Contributions</h3>${status(g)||g.rows.map(x=>'<div class="row gift"><span>'+x.date+'</span><span>'+x.eth+' ETH</span><b>'+usd(x.amount)+'</b>'+(x.hash?link('Receipt','https://etherscan.io/tx/'+x.hash,'text'):'')+'</div>').join('')||'No confirmed direct ETH gifts yet.'}
  <p>${demo?'Demo account · Sample holdings and historical gifts.':'Direct ETH gifts after 64 confirmations. Values use the hourly opening rate at donation time.'}</p>${link('Community fund','#donate')}</section>
  <section class="paper baseBody"><h3>My SleepyHeads</h3>${status(ids)||(ids.length?'<div class=grid>'+cards(ids)+'</div>':link('Explore collection','#collection'))}</section>
- <section class="bonus dark"><small>Optional / Discord</small><h3>${current.matched?'Discord matched':'Take your roles into Discord'}</h3><p>${current.matched?'Sleepy Bot recognized this wallet. Your existing roles and links are unchanged.':'Your wallet works on its own. Use Sleepy Bot to link it if you want Discord roles.'}</p>${link('Discord roles',verify)}</section>`
+ <section class="bonus dark"><small>Optional / Discord</small><h3>${current.matched?'Discord matched':'Take your roles into Discord'}</h3><p>${returnReady?'Check your private reply in #verify-holder.':current.linkDone?'Check your connection status above.':current.matched?'Sleepy Bot recognized this wallet. Your existing roles and links are unchanged.':'Your wallet works on its own. Use Sleepy Bot to link it if you want Discord roles.'}</p>${link('Discord roles',verify)}</section>`
 }
 function showPatch(i){
  const earned=i<current.giving?.earned
@@ -173,6 +173,8 @@ async function finishPair(key){
  }catch{if(location.hash==='#profile'){profilePage();if($('#hint'))$('#hint').textContent='Sign-in expired. Please retry in the same browser.'}}
 }
 
+let receiptKey='',returnReady=false,receiptFallback=false
+const verifyChannel='https://discord.com/channels/943847323690217482/948591828784005190'
 let pilotMode=false, discordLogin=null, pilotNotice=''
 function pilotBox(){
  if(!pilotMode || (current && !current.signed))return ''
@@ -181,12 +183,13 @@ function pilotBox(){
  current?.walletProof?'<p style="overflow-wrap:anywhere">'+current.address+'</p><button class=btn onclick="confirmAccounts(this)">Link wallet & refresh roles</button>':
  '<p>Sign in with your wallet to finish.</p>'
  return '<div style="margin:1rem 0;padding:1rem;border:1px solid #888;border-radius:12px"><small>Private test / '+label+'</small><p role=status>'+pilotNotice+'</p>'+
+ (returnReady||receiptFallback?'<a class=btn href="'+verifyChannel+'">Return to #verify-holder ↗</a>':'')+
  (current?.linkDone?'':action)+(discordLogin?'<button class=text onclick="endSession()">Sign out</button>':'')+'</div>'
 }
 function savePilot(secret){
  if(!pilotMode)return
  const wallet=current?.walletProof?{address:current.address,walletProof:current.walletProof,matched:current.matched,signed:true}:null
- sessionStorage.setItem('at:resume',JSON.stringify({secret,wallet,discordLogin,until:Date.now()+300000}))
+ sessionStorage.setItem('at:resume',JSON.stringify({secret,wallet,discordLogin,receiptKey,until:Date.now()+300000}))
 }
 function restorePilot(secret){
  const raw=sessionStorage.getItem('at:resume')
@@ -195,6 +198,7 @@ function restorePilot(secret){
  const saved=JSON.parse(raw)
  if(saved.secret!==secret||saved.until<Date.now())return
  pilotMode=true
+ if(/^[a-f0-9]{48}$/.test(saved.receiptKey))receiptKey=saved.receiptKey
  if(/^0x[a-f0-9]{40}$/.test(saved.wallet?.address))current=saved.wallet
  if(/^\d{17,20}$/.test(saved.discordLogin?.id))discordLogin=saved.discordLogin
 }
@@ -233,11 +237,22 @@ async function confirmAccounts(button){
  wallet.linking=true
  pilotNotice='Checking your roles…'
  try{
-  const {result}=await basePost('link',{discord:discordLogin.discord,proof:wallet.walletProof,address:wallet.address})
+  const {result,receipt}=await basePost('link',{receiptKey,discord:discordLogin.discord,proof:wallet.walletProof,address:wallet.address})
   if(wallet!==current)return
   wallet.linkDone=true
   if(result!=='conflict')wallet.matched=true
   pilotNotice=result==='synced'?'Wallet linked · Discord roles refreshed.':result==='pending'?'Wallet linked. Use Refresh Roles in Discord to retry.':'Already linked to another account. No changes made.'
+  if(receiptKey && result==='synced'){
+   receiptKey=''
+   if(receipt==='delivered'){
+    returnReady=true
+    pilotNotice='Roles checked. Opening your private Discord receipt…'
+    setTimeout(()=>{if(current===wallet&&returnReady&&$('#base'))location.assign(verifyChannel)},1300)
+   }else{
+    receiptFallback=true
+    pilotNotice='Wallet linked and roles refreshed. The private reply is unavailable. Choose Refresh Roles in Discord to see your roles.'
+   }
+  }
  }catch{if(wallet===current){wallet.linkDone=true;pilotNotice='Could not confirm the update. Check Manage Wallets in Discord before retrying. Sign out to restart.'}}
  if(current===wallet&&$('#base'))paint()
 }
