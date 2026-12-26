@@ -23,6 +23,8 @@ community:[777,'The SleepyHeads','Still showing up.','There’s room here for th
 plans:[123,'Plans','What comes next.','First, keep the collection accessible, make verification easier and preserve the story of the people who kept Always Tired going.','Holder voting for the community fund is a future goal. We’re also exploring ways to take the brush lettering and AT monogram onto clothing. No release date has been set.',[['Community fund','#donate'],['Discuss in Discord',discord]]],
 links:[77,'Official links','Find us here.','Use these shortcuts to check the collection, contract and community accounts.','', [['Discord',discord],['X','https://x.com/alwaystirednfts'],['OpenSea',sea],['Ethereum contract',scan+contract],['Community fund','#donate'],['Discord roles',verify]]]}
 function route(){modal.close();$('nav').classList.remove('open');let key=location.hash.startsWith("#donate/")?"donate":location.hash.slice(1)||'home';document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash===location.hash));scrollTo(0,0)
+if(key==='pilot'){pilotMode=true;profilePage();return}
+if(key.startsWith('discord/'))return finishDiscord(key.slice(8))
 if(key.startsWith('profile/'))return finishPair(key.slice(8))
 else if(key==='collection'){main.innerHTML='<section>Loading the collection…</section>';ready.then(()=>{if(location.hash==='#collection')collection()}).catch(()=>main.textContent='Collection unavailable. Please reload.')}
 else if(["profile","wallet","verify"].includes(key))profilePage()

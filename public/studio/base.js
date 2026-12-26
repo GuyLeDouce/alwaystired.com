@@ -76,6 +76,7 @@ function walletButtons(){
  if(!providers.size)box.textContent='Open this page inside your wallet’s browser, or use a desktop wallet extension.'
 }
 function endSession(){
+ discordLogin=null;pilotNotice='';sessionStorage.removeItem('at:resume')
  activeProvider?.removeListener?.('accountsChanged',endSession);activeProvider?.removeListener?.('disconnect',endSession)
  activeProvider=null;current=null;revision++;modal.close();$('article').replaceChildren();$('.verify').textContent='Connect Wallet ↗'
  if($('#base'))profilePage()
@@ -89,7 +90,7 @@ function loadBase(){
 }
 function profilePage(){
  if(!current){
- main.innerHTML=`<section class="editor dark" id=base><div><small>Always Tired / Members</small><h2>Home Base</h2><p>Your SleepyHeads, patches and contributions in one place. No Discord account required.</p><button id=wcBase class=btn onclick="startPair('wc',this)">WalletConnect ↗</button><button class=btn id=localBase onclick="startPair('local',this)" hidden>Browser sign-in ↗</button><p class=explain>Sign a Home Base message on verify.alwaystirednfts.com to check for an existing Discord match. Cancel any warning. No payments or role changes.</p><div id=choices></div><p id=hint>View only and public lookup skip signing and Discord matching. Public addresses are checked through Ethereum data providers.</p><form id=look><label for=publicAddress>Or preview a public wallet</label><div><input id=publicAddress placeholder="0x…" pattern="0x[a-fA-F0-9]{40}" required autocomplete=off><button class=btn>Look up</button></div></form></div>${art(2)}</section>`;walletButtons();$('#look').onsubmit=e=>{e.preventDefault();const address=$('#publicAddress').value.trim().toLowerCase();if(/^0x[a-f0-9]{40}$/.test(address)){current={address,lookup:true};loadBase()}};return
+ main.innerHTML=`<section class="editor dark" id=base><div><small>Always Tired / Members</small><h2>Home Base</h2><p>Your SleepyHeads, patches and contributions in one place. No Discord account required.</p>${pilotBox()}<button id=wcBase class=btn onclick="startPair('wc',this)">WalletConnect ↗</button><button class=btn id=localBase onclick="startPair('local',this)" hidden>Browser sign-in ↗</button><p class=explain>Sign a Home Base message on verify.alwaystirednfts.com to check for an existing Discord match. Cancel any warning. No payments or role changes.</p><div id=choices></div><p id=hint>View only and public lookup skip signing and Discord matching. Public addresses are checked through Ethereum data providers.</p><form id=look><label for=publicAddress>Or preview a public wallet</label><div><input id=publicAddress placeholder="0x…" pattern="0x[a-fA-F0-9]{40}" required autocomplete=off><button class=btn>Look up</button></div></form></div>${art(2)}</section>`;walletButtons();$('#look').onsubmit=e=>{e.preventDefault();const address=$('#publicAddress').value.trim().toLowerCase();if(/^0x[a-f0-9]{40}$/.test(address)){current={address,lookup:true};loadBase()}};return
  }
  $('.verify').textContent='Home Base ↗'
  main.innerHTML='<div id=base></div>';paint()
@@ -101,7 +102,7 @@ function paint(){
  const canShare=!current.lookup&&(g?.earned||ids?.length)
  const badges=ids?[...[1,3,6,11,20,40,100,200,300,400,500,600].filter(n=>ids.length>=n).slice(-1).map(n=>n+'+ Holder'),...['1 on 1','Fire','Rainbow','Electro','Pomade','Coffee','Bat','Poker'].filter((t,i)=>ids.some(id=>{let d=data[id]||{};return !i?d[t]:i===5?/^(coffee|jedi coffee)$/i.test(d.Hands)||/^(coffeehat|coffee|coffee to go)$/i.test(d.Hats):String(d[['','Skin','Skin','Skin','Hats','','Hands','Clothes'][i]]).toLowerCase()===t.toLowerCase()})).map(t=>t==='1 on 1'?'1/1 Collector':t)]:[]
  current.badges=badges
- $('#base').innerHTML=`<section class="dark identity"><div class=portrait>${ids?.length?art(ids[0]):'<img src=/studio/mark.png alt=AT>'}</div><div><small>${nick} / Ethereum</small><h2>Home Base</h2>${current.signed?'<p class=match>'+ (current.matched?'✓ Discord matched':'Wallet signed in · No Discord link found')+'</p>':''}<div class=flex>${canShare?'<button class=btn onclick="shareBase()">Share on X ↗</button>':''}${demo?'':'<button class=text onclick="loadBase()">Refresh</button>'}<button class=text onclick="endSession()">${demo?'Exit demo':current.lookup?'Exit lookup':'Disconnect'}</button></div></div></section>
+ $('#base').innerHTML=`<section class="dark identity"><div class=portrait>${ids?.length?art(ids[0]):'<img src=/studio/mark.png alt=AT>'}</div><div><small>${nick} / Ethereum</small><h2>Home Base</h2>${current.signed?'<p class=match>'+ (current.matched?'✓ Discord matched':'Wallet signed in · No Discord link found')+'</p>':''}${pilotBox()}<div class=flex>${canShare?'<button class=btn onclick="shareBase()">Share on X ↗</button>':''}${demo?'':'<button class=text onclick="loadBase()">Refresh</button>'}<button class=text onclick="endSession()">${demo?'Exit demo':current.lookup?'Exit lookup':'Disconnect'}</button></div></div></section>
  <section class="paper baseBody"><div class=metrics><div><small>SleepyHeads</small><strong>${status(ids)||ids.length}</strong></div><div><small>Giving Club</small><strong>${status(g)||g.earned+' / 8'}</strong></div><div><small>Lifetime giving</small><strong>${status(g)||usd(g.total)}</strong></div></div>
  <h3>Earned badges</h3><div class=pins>${badges.map(b=>'<span>✦ '+b+'</span>').join('')||status(ids)||'Collect a SleepyHead to unlock holder badges.'}</div></section>
  <section id=club><small>The Giving Club</small><h2>My patches</h2><p>${status(g)||(g.earned===8?'Full set collected':g.earned?usd(gates[g.earned]-g.total)+' to '+patchNames[g.earned]:'Your first direct ETH donation unlocks The Good Egg.')}</p>
@@ -150,9 +151,9 @@ async function startPair(mode,button){
  button.disabled=true
  hint.textContent='Preparing your private sign-in…'
  try{
- const {key,secret}=await basePost('start',{mode})
+ const {key,secret}=await basePost('start',{mode,testing:pilotMode})
  if(!button.isConnected||!/^\w{64}$/.test(key)||!/^\w{64}$/.test(secret))throw Error()
- sessionStorage.setItem('at:pending',secret)
+ savePilot(secret);sessionStorage.setItem('at:pending',secret)
  location.assign(pairingHost+'/home-base#'+key)
  }catch{button.disabled=false;hint.textContent='Private sign-in unavailable. Try again or use a public lookup.'}
 }
@@ -163,11 +164,80 @@ async function finishPair(key){
  const proof=sessionStorage.getItem('at:pending')
  sessionStorage.removeItem('at:pending')
  if(!proof||!/^\w{64}$/.test(key))throw Error()
- const {address,matched}=await basePost('return',{key,proof})
+ const {address,matched,walletProof}=await basePost('return',{key,proof})
  if(!/^0x[0-9a-f]{40}$/i.test(address))throw Error()
  if(location.hash!=='#profile')return
- endSession()
- current={signed:true,address:address.toLowerCase(),matched:matched===true}
+ restorePilot(proof)
+ current={signed:true,walletProof,address:address.toLowerCase(),matched:matched===true}
  loadBase()
  }catch{if(location.hash==='#profile'){profilePage();if($('#hint'))$('#hint').textContent='Sign-in expired. Please retry in the same browser.'}}
+}
+
+let pilotMode=false, discordLogin=null, pilotNotice=''
+function pilotBox(){
+ if(!pilotMode || (current && !current.signed))return ''
+ const label=discordLogin?'Discord · '+discordLogin.id:'Optional Discord login'
+ const action=!discordLogin?'<button class=btn onclick="startDiscord(this)">Sign in with Discord ↗</button>':
+ current?.walletProof?'<p style="overflow-wrap:anywhere">'+current.address+'</p><button class=btn onclick="confirmAccounts(this)">Link wallet & refresh roles</button>':
+ '<p>Sign in with your wallet to finish.</p>'
+ return '<div style="margin:1rem 0;padding:1rem;border:1px solid #888;border-radius:12px"><small>Private test / '+label+'</small><p role=status>'+pilotNotice+'</p>'+
+ (current?.linkDone?'':action)+(discordLogin?'<button class=text onclick="endSession()">Sign out</button>':'')+'</div>'
+}
+function savePilot(secret){
+ if(!pilotMode)return
+ const wallet=current?.walletProof?{address:current.address,walletProof:current.walletProof,matched:current.matched,signed:true}:null
+ sessionStorage.setItem('at:resume',JSON.stringify({secret,wallet,discordLogin,until:Date.now()+300000}))
+}
+function restorePilot(secret){
+ const raw=sessionStorage.getItem('at:resume')
+ sessionStorage.removeItem('at:resume')
+ if(!raw)return
+ const saved=JSON.parse(raw)
+ if(saved.secret!==secret||saved.until<Date.now())return
+ pilotMode=true
+ if(/^0x[a-f0-9]{40}$/.test(saved.wallet?.address))current=saved.wallet
+ if(/^\d{17,20}$/.test(saved.discordLogin?.id))discordLogin=saved.discordLogin
+}
+async function startDiscord(button){
+ button.disabled=true
+ try{
+  const {url,secret}=await basePost('oauth',{})
+  if(!url.startsWith('https://discord.com/oauth2/authorize?')||!button.isConnected)throw Error()
+  savePilot(secret)
+  sessionStorage.setItem('at:oauth',secret)
+  location.assign(url)
+ }catch{pilotNotice='Discord unavailable. Wallet-only access is still available.';profilePage()}
+}
+async function finishDiscord(key){
+ history.replaceState(null,'','#pilot')
+ pilotMode=true
+ main.innerHTML='<section>Checking Discord…</section>'
+ const proof=sessionStorage.getItem('at:oauth')
+ sessionStorage.removeItem('at:oauth')
+ if(proof)restorePilot(proof)
+ try{
+  if(!proof||!/^[a-f0-9]{64}$/.test(key))throw Error()
+  const result=await basePost('discord',{key,proof})
+  if(!/^\d{17,20}$/.test(result.id))throw Error()
+  discordLogin=result
+  pilotNotice='Check your Discord ID before linking.'
+ }catch{
+  pilotNotice=key==='restricted'?'This test is limited to the pilot account.':key==='cancelled'?'Discord sign-in cancelled.':'Discord sign-in failed or expired. Retry in the same browser.'
+ }
+ if(location.hash==='#pilot')current?loadBase():profilePage()
+}
+async function confirmAccounts(button){
+ const wallet=current
+ if(!wallet?.walletProof||!discordLogin||wallet.linking)return
+ button.disabled=true
+ wallet.linking=true
+ pilotNotice='Checking your roles…'
+ try{
+  const {result}=await basePost('link',{discord:discordLogin.discord,proof:wallet.walletProof,address:wallet.address})
+  if(wallet!==current)return
+  wallet.linkDone=true
+  if(result!=='conflict')wallet.matched=true
+  pilotNotice=result==='synced'?'Wallet linked · Discord roles refreshed.':result==='pending'?'Wallet linked. Use Refresh Roles in Discord to retry.':'Already linked to another account. No changes made.'
+ }catch{if(wallet===current){wallet.linkDone=true;pilotNotice='Could not confirm the update. Check Manage Wallets in Discord before retrying. Sign out to restart.'}}
+ if(current===wallet&&$('#base'))paint()
 }
